@@ -81,11 +81,9 @@ bool TimeKeeper::loop0(){ // core0 (display)
   static uint32_t _last5s = 0;
   if (currentTime - _last1s >= 1000) { // 1sec
     _last1s = currentTime;
-//#ifndef DUMMYDISPLAY
-#if !defined(DUMMYDISPLAY) || defined(USE_NEXTION)
-  #ifndef UPCLOCK_CORE1
+    // Раньше _upClock пропускался при DUMMYDISPLAY — убираем условие, чтобы тикало время
+#ifndef UPCLOCK_CORE1
     _upClock();
-  #endif
 #endif
   }
   if (currentTime - _last2s >= 2000) { // 2sec
@@ -107,11 +105,8 @@ bool TimeKeeper::loop1(){ // core1 (player)
   if (currentTime - _last1s >= 1000) { // 1sec
     pm.on_ticker();
     _last1s = currentTime;
-//#ifndef DUMMYDISPLAY
-#if !defined(DUMMYDISPLAY) || defined(USE_NEXTION)
-  #ifdef UPCLOCK_CORE1
+#ifdef UPCLOCK_CORE1
     _upClock();
-  #endif
 #endif
     _upScreensaver();
     _upSDPos();
@@ -122,10 +117,11 @@ bool TimeKeeper::loop1(){ // core1 (player)
     _last2s = currentTime;
   }
 
-  //#ifdef DUMMYDISPLAY
-  #if defined(DUMMYDISPLAY) && !defined(USE_NEXTION)
-  return true;
-  #endif
+  // Ранний выход при DUMMYDISPLAY мешал запуску задач синхронизации времени/погоды.
+  // Закомментировано, чтобы sync продолжал работать.
+  //#if defined(DUMMYDISPLAY) && !defined(USE_NEXTION)
+  //return true;
+  //#endif
   // Sync weather & time
   static uint32_t lastWeatherTime = 0;
   if (currentTime - lastWeatherTime >= WEATHER_SYNC_INTERVAL) {
