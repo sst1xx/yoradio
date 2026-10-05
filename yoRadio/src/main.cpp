@@ -11,6 +11,7 @@
 //#include "core/mqtt.h"
 #include "core/optionschecker.h"
 #include "core/timekeeper.h"
+#include "core/sleeptimer.h"
 #ifdef USE_NEXTION
 #include "displays/nextion.h"
 #endif
@@ -74,6 +75,7 @@ void setup() {
   if (yoradio_on_setup) yoradio_on_setup();
   pm.on_setup();
   config.init();
+  sleeptimer.init();
   display.init();
   player.init();
   network.begin();

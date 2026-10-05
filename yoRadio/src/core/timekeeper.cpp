@@ -7,6 +7,7 @@
 #include "player.h"
 #include "netserver.h"
 #include "rtcsupport.h"
+#include "sleeptimer.h"
 #include "../displays/tools/l10n.h"
 #include "../pluginsManager/pluginsManager.h"
 #ifdef USE_NEXTION
@@ -118,6 +119,7 @@ bool TimeKeeper::loop1(){ // core1 (player)
     _upSDPos();
     _returnPlayer();
     _doAfterWait();
+    sleeptimer.loop1();
   }
   if (currentTime - _last2s >= 2000) { // 2sec
     _last2s = currentTime;

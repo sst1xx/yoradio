@@ -12,6 +12,7 @@
 #include "controls.h"
 #include "commandhandler.h"
 #include "timekeeper.h"
+#include "sleeptimer.h"
 #include "../displays/dspcore.h"
 #include "../displays/widgets/widgetsconfig.h" //BitrateFormat
 
@@ -236,17 +237,25 @@ void NetServer::processQueue(){
           return; 
           break;
         }
-      case GETSYSTEM:     sprintf (wsBuf, "{\"sst\":%d,\"aif\":%d,\"vu\":%d,\"softr\":%d,\"vut\":%d,\"mdns\":\"%s\",\"ipaddr\":\"%s\", \"abuff\": %d, \"telnet\": %d, \"watchdog\": %d }", 
-                                  config.store.smartstart != 2, 
-                                  config.store.audioinfo, 
-                                  config.store.vumeter, 
+      case GETSYSTEM:     {
+                            char slpbuf[32];
+                            sleeptimer.statusText(slpbuf, sizeof(slpbuf));
+                            sprintf (wsBuf, "{\"sst\":%d,\"aif\":%d,\"vu\":%d,\"softr\":%d,\"vut\":%d,\"mdns\":\"%s\",\"ipaddr\":\"%s\", \"abuff\": %d, \"telnet\": %d, \"watchdog\": %d, \"slpa\": %d, \"slpd\": %d, \"slps\": %d, \"slpr\": \"%s\" }",
+                                  config.store.smartstart != 2,
+                                  config.store.audioinfo,
+                                  config.store.vumeter,
                                   config.store.softapdelay,
                                   config.vuThreshold,
                                   config.store.mdnsname,
                                   config.ipToStr(WiFi.localIP()),
                                   config.store.abuff,
                                   config.store.telnet,
-                                  config.store.watchdog); 
+                                  config.store.watchdog,
+                                  config.store.sleepTimerAutoArm,
+                                  config.store.sleepTimerDuration,
+                                  sleeptimer.isEngaged(),
+                                  slpbuf);
+                          }
                                   break;
       case GETSCREEN:     sprintf (wsBuf, "{\"flip\":%d,\"inv\":%d,\"nump\":%d,\"tsf\":%d,\"tsd\":%d,\"dspon\":%d,\"br\":%d,\"con\":%d,\"scre\":%d,\"scrt\":%d,\"scrb\":%d,\"scrpe\":%d,\"scrpt\":%d,\"scrpb\":%d}", 
                                   config.store.flipscreen, 

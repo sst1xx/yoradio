@@ -6,6 +6,7 @@
 #include "sdmanager.h"
 #include "netserver.h"
 #include "timekeeper.h"
+#include "sleeptimer.h"
 #include "../displays/tools/l10n.h"
 #include "../pluginsManager/pluginsManager.h"
 #ifdef USE_NEXTION
@@ -237,6 +238,7 @@ void Player::_play(uint16_t stationId) {
     _status = PLAYING;
     config.configPostPlaying(stationId);
     setOutputPins(true);
+    sleeptimer.onStartPlay();
     if (player_on_start_play) player_on_start_play();
     pm.on_start_play();
   }else{
@@ -261,6 +263,7 @@ void Player::browseUrl(){
     netserver.requestOnChange(MODE, 0);
     setOutputPins(true);
     display.putRequest(PSTART);
+    sleeptimer.onStartPlay();
     if (player_on_start_play) player_on_start_play();
     pm.on_start_play();
   }else{
