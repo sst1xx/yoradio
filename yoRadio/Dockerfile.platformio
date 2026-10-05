@@ -1,0 +1,10 @@
+# Minimal, reproducible PlatformIO build image for yoRadio.
+# Pins PlatformIO Core to a known-good version; does not install or change
+# any project dependencies beyond what `pio run` pulls in from platformio.ini.
+FROM python:3.11-slim
+
+RUN pip install --no-cache-dir platformio==6.1.18
+
+WORKDIR /workspace
+
+CMD ["pio", "run", "-e", "esp32wrover"]
