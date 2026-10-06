@@ -6,38 +6,39 @@
 
 SleepTimer sleeptimer;
 
+uint8_t SleepTimer::_snap(uint8_t minutes){
+  const uint8_t allowed[] = {30, 60, 90, 120};
+  uint8_t best = allowed[0];
+  uint8_t bestDiff = 255;
+  for(uint8_t i=0; i<sizeof(allowed); i++){
+    uint8_t diff = minutes > allowed[i] ? minutes - allowed[i] : allowed[i] - minutes;
+    if(diff < bestDiff){ bestDiff = diff; best = allowed[i]; }
+  }
+  return best;
+}
+
 void SleepTimer::init(){
-  uint8_t minutes = config.store.sleepTimerDuration;
-  if(minutes < 1) minutes = 1;
-  if(minutes > 120) minutes = 120;
-  _durationMinutes = minutes;
-  if(config.store.sleepTimerAutoArm) _arm();
+  _durationMinutes = _snap(config.store.sleepTimerDuration);
 }
 
-void SleepTimer::_arm(){
-  _armed = true;
-  _active = false;
-  _deadline = 0;
-}
-
-void SleepTimer::_activate(){
-  _armed = false;
-  _active = true;
+void SleepTimer::_restart(){
   _deadline = millis() + (uint32_t)_durationMinutes * 60000UL;
   _pushedMinutes = 0;
 }
 
 void SleepTimer::_fire(){
-  _active = false;
+  // onStartPlay() may have moved the deadline (or cancel() cleared it) from another
+  // task between the check in loop1() and this call - never stop a fresh stream
+  if(_deadline == 0 || (int32_t)(millis() - _deadline) < 0) return;
+  _enabled = false;
   _deadline = 0;
   _pushedMinutes = 0;
   if(player.status()==PLAYING) player.sendCommand({PR_STOP, 0});
-  // If already STOPPED, the fired timer is simply consumed/disarmed.
   netserver.requestOnChange(GETSYSTEM, 0);
 }
 
 void SleepTimer::loop1(){
-  if(!_active) return;
+  if(!_enabled) return;
   if((int32_t)(millis() - _deadline) >= 0){ _fire(); return; }
   uint8_t left = remainingMinutes();
   if(left != _pushedMinutes){            // push the readout once per minute, not once per second
@@ -47,7 +48,7 @@ void SleepTimer::loop1(){
 }
 
 uint8_t SleepTimer::remainingMinutes(){
-  if(!_active) return 0;
+  if(!_enabled) return 0;
   int32_t left = (int32_t)(_deadline - millis());
   if(left < 0) left = 0;
   uint32_t m = ((uint32_t)left + 59999UL) / 60000UL;   // ceil
@@ -57,32 +58,36 @@ uint8_t SleepTimer::remainingMinutes(){
 }
 
 void SleepTimer::statusText(char *buf, size_t size){
-  if(_active)      snprintf(buf, size, "counting \xC2\xB7 %u min left", (unsigned)remainingMinutes());
-  else if(_armed)  snprintf(buf, size, "waiting for playback");
-  else             snprintf(buf, size, "off");
+  if(_enabled) snprintf(buf, size, "counting \xC2\xB7 %u min left", (unsigned)remainingMinutes());
+  else         snprintf(buf, size, "off");
 }
 
-void SleepTimer::onStartPlay(){
-  if(_armed && !_active) _activate();
+void SleepTimer::onStartPlay(uint16_t station){
+  if(!_enabled) return;
+  // a reconnect to the same station must not extend the countdown
+  if(_deadline == 0 || station != _lastStation){
+    _lastStation = station;
+    _restart();
+  }
 }
 
 void SleepTimer::start(){
-  if(player.status()==PLAYING) _activate();
-  else _arm();
+  _enabled = true;
+  _lastStation = config.lastStation();
+  _restart();
   netserver.requestOnChange(GETSYSTEM, 0);
 }
 
 void SleepTimer::cancel(){
-  _armed = false;
-  _active = false;
+  _enabled = false;
   _deadline = 0;
+  _pushedMinutes = 0;
   netserver.requestOnChange(GETSYSTEM, 0);
 }
 
 void SleepTimer::setDuration(uint8_t minutes){
-  if(minutes < 1) minutes = 1;
-  if(minutes > 120) minutes = 120;
+  minutes = _snap(minutes);
   _durationMinutes = minutes;
   config.saveValue(&config.store.sleepTimerDuration, minutes);
-  if(_active) _deadline = millis() + (uint32_t)_durationMinutes * 60000UL; // restart from full duration
+  if(_enabled) _restart();      // restart from the full new duration
 }

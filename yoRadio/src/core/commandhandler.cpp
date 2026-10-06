@@ -75,8 +75,7 @@ bool CommandHandler::exec(const char *command, const char *value, uint8_t cid) {
   if (strEquals(command, "abuff")){ config.saveValue(&config.store.abuff, static_cast<uint16_t>(atoi(value))); return true; }
   if (strEquals(command, "telnet")){ config.saveValue(&config.store.telnet, static_cast<bool>(atoi(value))); telnet.toggle(); return true; }
   if (strEquals(command, "watchdog")){ config.saveValue(&config.store.watchdog, static_cast<bool>(atoi(value))); return true; }
-  if (strEquals(command, "sleepautoarm")){ config.saveValue(&config.store.sleepTimerAutoArm, static_cast<bool>(atoi(value))); return true; }
-  if (strEquals(command, "sleepduration")){ sleeptimer.setDuration(static_cast<uint8_t>(constrain(atoi(value), 1, 120))); return true; }
+  if (strEquals(command, "sleepduration")){ sleeptimer.setDuration(static_cast<uint8_t>(constrain(atoi(value), 30, 120))); return true; }
   if (strEquals(command, "sleeptimer")){ if(atoi(value)) sleeptimer.start(); else sleeptimer.cancel(); return true; }
   
   if (strEquals(command, "tzh"))        { config.saveValue(&config.store.tzHour, static_cast<int8_t>(atoi(value))); return true; }

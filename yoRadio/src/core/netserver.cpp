@@ -240,7 +240,7 @@ void NetServer::processQueue(){
       case GETSYSTEM:     {
                             char slpbuf[32];
                             sleeptimer.statusText(slpbuf, sizeof(slpbuf));
-                            sprintf (wsBuf, "{\"sst\":%d,\"aif\":%d,\"vu\":%d,\"softr\":%d,\"vut\":%d,\"mdns\":\"%s\",\"ipaddr\":\"%s\", \"abuff\": %d, \"telnet\": %d, \"watchdog\": %d, \"slpa\": %d, \"slpd\": %d, \"slps\": %d, \"slpr\": \"%s\" }",
+                            sprintf (wsBuf, "{\"sst\":%d,\"aif\":%d,\"vu\":%d,\"softr\":%d,\"vut\":%d,\"mdns\":\"%s\",\"ipaddr\":\"%s\", \"abuff\": %d, \"telnet\": %d, \"watchdog\": %d, \"slpd\": %d, \"slps\": %d, \"slpr\": \"%s\" }",
                                   config.store.smartstart != 2,
                                   config.store.audioinfo,
                                   config.store.vumeter,
@@ -251,9 +251,8 @@ void NetServer::processQueue(){
                                   config.store.abuff,
                                   config.store.telnet,
                                   config.store.watchdog,
-                                  config.store.sleepTimerAutoArm,
                                   config.store.sleepTimerDuration,
-                                  sleeptimer.isEngaged(),
+                                  sleeptimer.isActive(),
                                   slpbuf);
                           }
                                   break;

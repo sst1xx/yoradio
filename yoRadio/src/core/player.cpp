@@ -238,7 +238,7 @@ void Player::_play(uint16_t stationId) {
     _status = PLAYING;
     config.configPostPlaying(stationId);
     setOutputPins(true);
-    sleeptimer.onStartPlay();
+    sleeptimer.onStartPlay(stationId);
     if (player_on_start_play) player_on_start_play();
     pm.on_start_play();
   }else{
@@ -263,7 +263,7 @@ void Player::browseUrl(){
     netserver.requestOnChange(MODE, 0);
     setOutputPins(true);
     display.putRequest(PSTART);
-    sleeptimer.onStartPlay();
+    sleeptimer.onStartPlay(0);
     if (player_on_start_play) player_on_start_play();
     pm.on_start_play();
   }else{
