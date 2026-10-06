@@ -116,6 +116,7 @@ void Player::_stop(bool alreadyStopped){
   //setDefaults();
   //if(!alreadyStopped) stopSong();
   if(!lockOutput) stopInfo();
+  sleeptimer.onStopPlay();      // any exit from PLAYING drops the countdown
   if (player_on_stop_play) player_on_stop_play();
   pm.on_stop_play();
 }
@@ -222,7 +223,7 @@ void Player::_play(uint16_t stationId) {
   setOutputPins(false);
   remoteStationName = false;
   
-  if(!config.prepareForPlaying(stationId)) return;
+  if(!config.prepareForPlaying(stationId)) { sleeptimer.onStopPlay(); return; }
   _loadVol(config.store.volume);
   
   bool isConnected = false;
@@ -238,7 +239,7 @@ void Player::_play(uint16_t stationId) {
     _status = PLAYING;
     config.configPostPlaying(stationId);
     setOutputPins(true);
-    sleeptimer.onStartPlay(stationId);
+    sleeptimer.onStartPlay();
     if (player_on_start_play) player_on_start_play();
     pm.on_start_play();
   }else{
@@ -263,7 +264,7 @@ void Player::browseUrl(){
     netserver.requestOnChange(MODE, 0);
     setOutputPins(true);
     display.putRequest(PSTART);
-    sleeptimer.onStartPlay(0);
+    sleeptimer.onStartPlay();
     if (player_on_start_play) player_on_start_play();
     pm.on_start_play();
   }else{

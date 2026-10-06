@@ -140,6 +140,9 @@ void Config::_setupVersion(){
     case 6:
       saveValue(&store.sleepTimerDuration, (uint8_t)60);
       break;
+    case 7:
+      saveValue(&store.sleepTimerEnabled, false);
+      break;
     default:
       break;
   }
@@ -486,7 +489,7 @@ void Config::resetSystem(const char *val, uint8_t clientId){
     saveValue(&store.abuff, (uint16_t)(VS1053_CS==255?7:10), false);
     saveValue(&store.telnet, true);
     saveValue(&store.watchdog, true);
-    saveValue(&store.sleepTimerDuration, (uint8_t)60, false);
+    sleeptimer.setDuration(60);
     sleeptimer.cancel();
     snprintf(store.mdnsname, MDNS_LENGTH, "yoradio-%x", (unsigned int)getChipId());
     saveValue(store.mdnsname, store.mdnsname, MDNS_LENGTH, true, true);
@@ -622,6 +625,7 @@ void Config::setDefaults() {
   store.timeSyncIntervalRTC = 24; //hour
   store.weatherSyncInterval = 30; //min
   store.sleepTimerDuration = 60;
+  store.sleepTimerEnabled = false;
   eepromWrite(EEPROM_START, store);
 }
 

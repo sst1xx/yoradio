@@ -30,7 +30,7 @@
   #define ESP_ARDUINO_3 1
 #endif
 
-#define CONFIG_VERSION  7
+#define CONFIG_VERSION  8
 
 enum playMode_e      : uint8_t  { PM_WEB=0, PM_SDCARD=1 };
 
@@ -134,6 +134,7 @@ struct config_t
   uint16_t  timeSyncIntervalRTC;
   uint16_t  weatherSyncInterval;
   uint8_t   sleepTimerDuration;
+  bool      sleepTimerEnabled;
 };
 
 #if IR_PIN!=255
