@@ -7,10 +7,6 @@
 
 #ifdef ESP32
 
-#if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 1, 0)
-  #define pxCurrentTCB pxCurrentTCBs
-#endif
-
 // This is the ESP32 version of the Sync Lock, using the FreeRTOS Semaphore
 class AsyncWebLock
 {
@@ -30,10 +26,13 @@ public:
   }
 
   bool lock() const {
-    extern void *pxCurrentTCB;
-    if (_lockedBy != pxCurrentTCB) {
+    /* pxCurrentTCB(s) is a per-core array, reading it as a single pointer
+       always yields the core0 task and breaks the recursion check on core1.
+       xTaskGetCurrentTaskHandle() is the public API and is correct on both. */
+    void *currentTask = (void *)xTaskGetCurrentTaskHandle();
+    if (_lockedBy != currentTask) {
       xSemaphoreTake(_lock, portMAX_DELAY);
-      _lockedBy = pxCurrentTCB;
+      _lockedBy = currentTask;
       return true;
     }
     return false;

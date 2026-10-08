@@ -261,8 +261,9 @@ bool Config::prepareForPlaying(uint16_t stationId){
   display.putRequest(NEWMODE, PLAYER);
   netserver.requestOnChange(STATION, 0);
   netserver.requestOnChange(MODE, 0);
-  netserver.loop();
-  netserver.loop();
+  /* no netserver.loop() here: this runs in the audio/player context (core1),
+     while netserver.loop() is owned by DspTask. The STATION/MODE requests are
+     already queued in nsQueue and will be flushed by the owning task. */
   if(store.smartstart!=2)
     setSmartStart(0);
   return true;
@@ -703,7 +704,9 @@ void Config::setTitle(const char* title) {
   strlcpy(config.station.title, title, BUFLEN);
   u8fix(config.station.title);
   netserver.requestOnChange(TITLE, 0);
-  netserver.loop();
+  /* no netserver.loop() here: setTitle() is called from the audio context
+     (ICY metadata, core1). The queued TITLE request is sent by the task that
+     owns netserver.loop(). */
   display.putRequest(NEWTITLE);
 }
 
@@ -882,11 +885,15 @@ bool Config::parseWsCommand(const char* line, char* cmd, char* val, uint8_t cSiz
   char *tmpe;
   tmpe = strstr(line, "=");
   if (tmpe == NULL) return false;
+  size_t cmdLen = tmpe - line;
+  size_t valLen = strlen(tmpe + 1);
+  /* both destinations are cSize bytes, refuse anything that would not fit */
+  if (cmdLen > (size_t)cSize - 1 || valLen > (size_t)cSize - 1) return false;
   memset(cmd, 0, cSize);
-  strlcpy(cmd, line, tmpe - line + 1);
+  strlcpy(cmd, line, cmdLen + 1);
   //if (strlen(tmpe + 1) == 0) return false;
   memset(val, 0, cSize);
-  strlcpy(val, tmpe + 1, strlen(line) - strlen(cmd) + 1);
+  strlcpy(val, tmpe + 1, valLen + 1);
   return true;
 }
 

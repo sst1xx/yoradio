@@ -44,7 +44,9 @@ bool CommandHandler::exec(const char *command, const char *value, uint8_t cid) {
   }
   if (strEquals(command, "dspon"))     { config.setDspOn(atoi(value)!=0); return true; }
   if (strEquals(command, "dim"))       { int d=atoi(value); config.store.brightness = (uint8_t)(d < 0 ? 0 : (d > 100 ? 100 : d)); config.setBrightness(true); return true; }
-  if (strEquals(command, "clearspiffs")){ config.spiffsCleanup(); config.saveValue(&config.store.play_mode, static_cast<uint8_t>(PM_WEB)); return true; }
+  /* spiffsCleanup() takes seconds: defer it to NetServer::loop() instead of
+     running it inside the async_tcp callback */
+  if (strEquals(command, "clearspiffs")){ deferredTask = DT_CLEARSPIFFS; return true; }
   /*********************************************/
   /****************** WEBSOCKET ****************/
   /*********************************************/
@@ -99,9 +101,10 @@ bool CommandHandler::exec(const char *command, const char *value, uint8_t cid) {
   if (strEquals(command, "sdpos"))   { config.setSDpos(static_cast<uint32_t>(atoi(value))); return true; }
   if (strEquals(command, "snuffle")) { config.setSnuffle(strcmp(value, "true") == 0); return true; }
   if (strEquals(command, "balance")) { config.setBalance(static_cast<uint8_t>(atoi(value))); return true; }
-  if (strEquals(command, "reboot"))  { ESP.restart(); return true; }
-  if (strEquals(command, "boot"))    { ESP.restart(); return true; }
-  if (strEquals(command, "format"))  { SPIFFS.format(); ESP.restart(); return true; }
+  if (strEquals(command, "reboot"))  { requestReboot(500); return true; }
+  if (strEquals(command, "boot"))    { requestReboot(500); return true; }
+  /* SPIFFS.format() is a multi-second blocking operation - defer it too */
+  if (strEquals(command, "format"))  { deferredTask = DT_FORMAT; return true; }
   if (strEquals(command, "submitplaylist"))  { player.sendCommand({PR_STOP, 0}); return true; }
 
 #if IR_PIN!=255
@@ -119,7 +122,7 @@ bool CommandHandler::exec(const char *command, const char *value, uint8_t cid) {
   if (strEquals(command, "rebootmdns")){
     if(strlen(config.store.mdnsname)>0) snprintf(config.tmpBuf, sizeof(config.tmpBuf), "{\"redirect\": \"http://%s.local/settings.html\"}", config.store.mdnsname);
     else snprintf(config.tmpBuf, sizeof(config.tmpBuf), "{\"redirect\": \"http://%s/settings.html\"}", config.ipToStr(WiFi.localIP()));
-    websocket.text(cid, config.tmpBuf); delay(500); ESP.restart();
+    websocket.text(cid, config.tmpBuf); requestReboot(500);
     return true;
   }
   

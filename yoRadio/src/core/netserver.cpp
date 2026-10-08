@@ -53,7 +53,15 @@ void handleIndex(AsyncWebServerRequest * request);
 void handleNotFound(AsyncWebServerRequest * request);
 void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType type, void *arg, uint8_t *data, size_t len);
 
-bool  shouldReboot  = false;
+volatile bool  shouldReboot  = false;
+volatile uint8_t deferredTask = DT_NONE;
+static uint32_t rebootAt = 0;
+
+void requestReboot(uint32_t delayMs) {
+  rebootAt = millis() + delayMs;
+  shouldReboot = true;
+}
+
 #ifdef MQTT_ROOT_TOPIC
 //Ticker mqttplaylistticker;
 bool  mqttplaylistblock = false;
@@ -105,7 +113,10 @@ size_t NetServer::chunkedHtmlPageCallback(uint8_t* buffer, size_t maxLen, size_t
   }else{
     requiredfile = SPIFFS.open(netserver.chunkedPathBuffer, "r");
   }
-  if (!requiredfile) return 0;
+  if (!requiredfile) {
+    display.unlock();
+    return 0;
+  }
   size_t filesize = requiredfile.size();
   size_t needread = filesize - index;
   if (!needread) {
@@ -132,6 +143,9 @@ void NetServer::chunkedHtmlPage(const String& contentType, AsyncWebServerRequest
   AsyncWebServerResponse *response;
   #ifndef NETSERVER_LOOP1
   display.lock();
+  /* guarantee the unlock on every exit path, including a client that drops
+     the connection in the middle of the chunked transfer */
+  request->onDisconnect([](){ display.unlock(); });
   #endif
   response = request->beginChunkedResponse(contentType, chunkedHtmlPageCallback);
   response->addHeader("Cache-Control","max-age=31536000");
@@ -331,7 +345,29 @@ void NetServer::processQueue(){
 
 void NetServer::loop() {
   if(network.status==SDREADY) return;
-  if (shouldReboot) {
+  /* the whole async-tcp/websocket path below is not thread safe: it must be
+     driven by exactly one task. The first caller becomes the owner (DspTask,
+     or loopTask when NETSERVER_LOOP1 is defined), everyone else bails out. */
+  TaskHandle_t currentTask = xTaskGetCurrentTaskHandle();
+  if (_loopOwner == NULL) _loopOwner = currentTask;
+  if (_loopOwner != currentTask) return;
+  if (deferredTask != DT_NONE) {
+    uint8_t task = deferredTask;
+    deferredTask = DT_NONE;
+    switch (task) {
+      case DT_FORMAT:
+        Serial.println("Formatting SPIFFS...");
+        SPIFFS.format();
+        requestReboot();
+        break;
+      case DT_CLEARSPIFFS:
+        config.spiffsCleanup();
+        config.saveValue(&config.store.play_mode, static_cast<uint8_t>(PM_WEB));
+        break;
+      default: break;
+    }
+  }
+  if (shouldReboot && (int32_t)(millis() - rebootAt) >= 0) {
     Serial.println("Rebooting...");
     delay(100);
     ESP.restart();
@@ -363,8 +399,14 @@ void NetServer::irValsToWs() {
 void NetServer::onWsMessage(void *arg, uint8_t *data, size_t len, uint8_t clientId) {
   AwsFrameInfo *info = (AwsFrameInfo*)arg;
   if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT) {
-    data[len] = 0;
-    if (config.parseWsCommand((const char*)data, _wscmd, _wsval, 65)) {
+    /* do not write the terminator into the lwIP receive buffer (data[len] is
+       one byte past the frame) - copy into a local bounded buffer instead.
+       _wscmd/_wsval are 65 bytes each, so a longer command cannot be valid. */
+    char wsLine[132];
+    if (len >= sizeof(wsLine)) return;
+    memcpy(wsLine, data, len);
+    wsLine[len] = 0;
+    if (config.parseWsCommand(wsLine, _wscmd, _wsval, 65)) {
       if (strcmp(_wscmd, "ping") == 0) {
         websocket.text(clientId, "{\"pong\": 1}");
         return;
@@ -492,7 +534,8 @@ void handleUpload(AsyncWebServerRequest *request, String filename, size_t index,
     }
   }else if(request->url()=="/update"){
     if (!index) {
-      int target = (request->getParam("updatetarget", true)->value() == "spiffs") ? U_SPIFFS : U_FLASH;
+      AsyncWebParameter *tp = request->getParam("updatetarget", true);
+      int target = (tp && tp->value() == "spiffs") ? U_SPIFFS : U_FLASH;
       Serial.printf("Update Start: %s\n", filename.c_str());
       player.sendCommand({PR_STOP, 0});
       display.putRequest(NEWMODE, UPDATING);
@@ -555,7 +598,7 @@ void handleNotFound(AsyncWebServerRequest * request) {
     }
 #endif
   if(request->url()=="/emergency") { request->send_P(200, "text/html", emergency_form); return; }
-  if(request->method() == HTTP_POST && request->url()=="/webboard" && config.emptyFS) { request->redirect("/"); ESP.restart(); return; }
+  if(request->method() == HTTP_POST && request->url()=="/webboard" && config.emptyFS) { request->redirect("/"); requestReboot(500); return; }
   if (request->method() == HTTP_GET) {
     DBGVB("[%s] client ip=%s request of %s", __func__, config.ipToStr(request->client()->remoteIP()), request->url().c_str());
     if (strcmp(request->url().c_str(), PLAYLIST_PATH) == 0 || 
@@ -565,7 +608,11 @@ void handleNotFound(AsyncWebServerRequest * request) {
         strcmp(request->url().c_str(), PLAYLIST_SD_PATH) == 0 || 
         strcmp(request->url().c_str(), INDEX_SD_PATH) == 0) {
 #ifdef MQTT_ROOT_TOPIC
-      if (strcmp(request->url().c_str(), PLAYLIST_PATH) == 0) while (mqttplaylistblock) vTaskDelay(5);
+      if (strcmp(request->url().c_str(), PLAYLIST_PATH) == 0) {
+        /* bounded wait: never block an async_tcp callback indefinitely */
+        uint32_t _t0 = millis();
+        while (mqttplaylistblock && (millis() - _t0) < 2000) vTaskDelay(pdMS_TO_TICKS(5));
+      }
 #endif
       if(strcmp(request->url().c_str(), PLAYLIST_PATH) == 0 && config.getMode()==PM_SDCARD){
         netserver.chunkedHtmlPage("application/octet-stream", request, PLAYLIST_SD_PATH);
@@ -591,8 +638,9 @@ void handleNotFound(AsyncWebServerRequest * request) {
       return;
     }
     if(request->url()=="/update"){ // <--upload firmware
-      shouldReboot = !Update.hasError();
-      AsyncWebServerResponse *response = request->beginResponse(200, "text/plain", shouldReboot ? "OK" : updateError());
+      bool updateOk = !Update.hasError();
+      if (updateOk) requestReboot(500);
+      AsyncWebServerResponse *response = request->beginResponse(200, "text/plain", updateOk ? "OK" : updateError());
       response->addHeader("Connection", "close");
       request->send(response);
       return;
@@ -636,7 +684,7 @@ void handleIndex(AsyncWebServerRequest * request) {
         return;
       }
       request->redirect("/"); 
-      ESP.restart();
+      requestReboot(500);
       return;
     }
     Serial.print("Not Found: ");
@@ -665,7 +713,7 @@ void handleIndex(AsyncWebServerRequest * request) {
       AsyncWebParameter* p = request->getParam(0);
       if(cmd.exec(p->name().c_str(),p->value().c_str())) {
         if(p->name()=="reset" || p->name()=="clearspiffs") request->redirect("/");
-        if(p->name()=="clearspiffs") { delay(100); ESP.restart(); }
+        if(p->name()=="clearspiffs") requestReboot(500);
         request->send(200, "text/plain", "");
         return;
       }

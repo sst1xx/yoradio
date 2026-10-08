@@ -98,7 +98,7 @@ class NetServer {
     char chunkedPathBuffer[40];
     char nsBuf[BUFLEN], nsBuf2[BUFLEN];
   public:
-    NetServer() {};
+    NetServer() { _loopOwner = NULL; };
     bool begin(bool quiet=false);
     void loop();
     void requestOnChange(requestType_e request, uint8_t clientId);
@@ -115,6 +115,7 @@ class NetServer {
   private:
     requestType_e request;
     QueueHandle_t nsQueue;
+    TaskHandle_t  _loopOwner;
     char _wscmd[65], _wsval[65];
     char wsBuf[BUFLEN*2];
     int rssi;
@@ -125,6 +126,17 @@ class NetServer {
     void processQueue();
     int _readPlaylistLine(File &file, char * line, size_t size);
 };
+
+/* deferred work: heavy/rebooting operations must never run inside an
+   async_tcp callback (5K stack, blocks the whole network stack and audio).
+   Callbacks only raise a flag here; NetServer::loop() executes it in the
+   owning task. */
+enum deferredTask_e : uint8_t { DT_NONE = 0, DT_FORMAT, DT_CLEARSPIFFS };
+extern volatile bool shouldReboot;
+extern volatile uint8_t deferredTask;
+/* request a reboot from any task; delayMs leaves time for a pending
+   websocket/http answer to be flushed before restarting. */
+void requestReboot(uint32_t delayMs = 0);
 
 extern NetServer netserver;
 extern AsyncWebSocket websocket;

@@ -29,6 +29,8 @@
 #define SYNC_TASK_CORE        0
 #define SYNC_TASK_PRIORITY    3
 #define WEATHER_STRING_L      254
+/* hard cap for the weather HTTP body we copy out of the async_tcp callback */
+#define WEATHER_BODY_MAX      2048
 
 #ifdef HEAP_DBG
   void printHeapFragmentationInfo(const char* title){
@@ -71,7 +73,7 @@ TimeKeeper::TimeKeeper(){
   weatherBuf=NULL;
   #if (DSP_MODEL!=DSP_DUMMY || defined(USE_NEXTION)) && !defined(HIDE_WEATHER)
     weatherBuf = (char *) malloc(sizeof(char) * WEATHER_STRING_L);
-    memset(weatherBuf, 0, WEATHER_STRING_L);
+    if (weatherBuf) memset(weatherBuf, 0, WEATHER_STRING_L);
   #endif
 }
 
@@ -290,7 +292,11 @@ bool _getWeather() {
       if (bodyStart != NULL) {
         bodyStart += 4;
         size_t bodyLen = len - (bodyStart - (const char*)d);
-        char line[bodyLen+1];
+        /* this runs in the async_tcp task (5K stack) and bodyLen comes from the
+           remote server - never put it on the stack, and cap it */
+        if (bodyLen > WEATHER_BODY_MAX) bodyLen = WEATHER_BODY_MAX;
+        char *line = (char *) malloc(bodyLen + 1);
+        if (line == NULL) { Serial.println("##WEATHER###: out of memory !"); return; }
         memcpy(line, bodyStart, bodyLen);
         line[bodyLen] = '\0';
         /* parse it */
@@ -319,6 +325,7 @@ bool _getWeather() {
         cursor = strstr(line, "\"deg\":");
         if (cursor) { sscanf(cursor, "\"deg\":%d", &wind_deg); }else{ Serial.println("##WEATHER###: wind deg not found !"); result=false; }
         press = press / 1.333;
+        free(line);
 
         if(!result) return;
 
@@ -344,13 +351,14 @@ bool _getWeather() {
         #endif
         
         Serial.printf("##WEATHER###: description: %s, temp:%.1f C, pressure:%dmmHg, humidity:%d%%, wind: %d\n", desc, tempf, press, hum, (int)(wind_deg/22.5));
+        if (timekeeper.weatherBuf == NULL) return;
         #ifdef WEATHER_FMT_SHORT
-        sprintf(timekeeper.weatherBuf, weatherFmt, tempf, press, hum);
+        snprintf(timekeeper.weatherBuf, WEATHER_STRING_L, weatherFmt, tempf, press, hum);
         #else
           #if EXT_WEATHER
-            sprintf(timekeeper.weatherBuf, LANG::weatherFmt, desc, tempf, tempfl, press, hum, wind_speed, LANG::wind[(int)(wind_deg/22.5)]);
+            snprintf(timekeeper.weatherBuf, WEATHER_STRING_L, LANG::weatherFmt, desc, tempf, tempfl, press, hum, wind_speed, LANG::wind[(int)(wind_deg/22.5)]);
           #else
-            sprintf(timekeeper.weatherBuf, LANG::weatherFmt, desc, tempf, press, hum);
+            snprintf(timekeeper.weatherBuf, WEATHER_STRING_L, LANG::weatherFmt, desc, tempf, press, hum);
           #endif
         #endif
         display.putRequest(NEWWEATHER);

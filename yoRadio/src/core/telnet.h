@@ -30,6 +30,12 @@ class Telnet {
     bool _isIPSet(IPAddress ip);
     void handleSerial();
     void printHeapFragmentationInfo(uint8_t id);
+    /* asynchronous WiFi scan state: a synchronous WiFi.scanNetworks() takes
+       2-5 seconds and telnet.loop() runs in the audio loop (core1) */
+    bool     _scanPending = false;
+    uint8_t  _scanClientId = 0;
+    uint32_t _wifiDownThrottle = 0;
+    void pollWifiScan();
 };
 
 extern Telnet telnet;

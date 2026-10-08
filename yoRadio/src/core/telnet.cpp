@@ -54,7 +54,8 @@ void Telnet::emptyClientStream(WiFiClient client) {
   #else
   client.flush();
   #endif
-  delay(50);
+  /* no delay() here: telnet.loop() shares the audio loop. Whatever has not
+     arrived yet is drained on the next loop pass anyway. */
   while (client.available()) {
     client.read();
   }
@@ -71,6 +72,25 @@ void Telnet::cleanupClients() {
   }
 }
 
+void Telnet::pollWifiScan() {
+  if (!_scanPending) return;
+  int n = WiFi.scanComplete();
+  if (n == WIFI_SCAN_RUNNING) return;
+  _scanPending = false;
+  if (n < 0) {
+    printf(_scanClientId, "scan failed\n");
+  } else if (n == 0) {
+    printf(_scanClientId, "no networks found\n");
+  } else {
+    for (int i = 0; i < n; ++i) {
+      printf(_scanClientId, "%d: %s (%d)%s\n", i + 1, WiFi.SSID(i).c_str(), WiFi.RSSI(i),
+             (WiFi.encryptionType(i) == WIFI_AUTH_OPEN) ? " " : "*");
+    }
+  }
+  WiFi.scanDelete();
+  printf(_scanClientId, "#WIFI.SCAN#\n> ");
+}
+
 void Telnet::handleSerial(){
   if(Serial.available()){
     String request = Serial.readStringUntil('\n'); request.trim();
@@ -84,6 +104,7 @@ void Telnet::loop() {
     return;
   }
   uint8_t i;
+  pollWifiScan();
   if(config.store.telnet){
     if (WiFi.status() == WL_CONNECTED) {
       if (server.hasClient()) {
@@ -120,12 +141,16 @@ void Telnet::loop() {
         }
       }
     } else {
-      for (i = 0; i < MAX_TLN_CLIENTS; i++) {
-        if (clients[i]) {
-          clients[i].stop();
+      /* non-blocking throttle: dropping clients once a second is enough,
+         delay(1000) here used to stall the audio loop */
+      if (millis() - _wifiDownThrottle >= 1000) {
+        _wifiDownThrottle = millis();
+        for (i = 0; i < MAX_TLN_CLIENTS; i++) {
+          if (clients[i]) {
+            clients[i].stop();
+          }
         }
       }
-      delay(1000);
     }
   }
   handleSerial();
@@ -410,23 +435,11 @@ void Telnet::on_input(const char* str, uint8_t clientId) {
   }
   if (strcmp(str, "wifi.list") == 0 || strcmp(str, "wifi") == 0) {
     printf(clientId, "#WIFI.SCAN#\n");
-    int n = WiFi.scanNetworks();
-    if (n == 0) {
-        printf(clientId, "no networks found\n");
-    } else {
-      for (int i = 0; i < n; ++i) {
-        printf(clientId, "%d", i + 1);
-        printf(clientId, ": ");
-        printf(clientId, "%s", WiFi.SSID(i));
-        printf(clientId, " (");
-        printf(clientId, "%d", WiFi.RSSI(i));
-        printf(clientId, ")");
-        printf(clientId, (WiFi.encryptionType(i) == WIFI_AUTH_OPEN)?" ":"*");
-        printf(clientId, "\n");
-        delay(10);
-      }
-    }
-    printf(clientId, "#WIFI.SCAN#\n> ");
+    if (_scanPending) { printf(clientId, "scan already in progress\n"); return; }
+    /* asynchronous scan: results are printed from pollWifiScan() */
+    _scanClientId = clientId;
+    _scanPending = true;
+    WiFi.scanNetworks(true);
     return;
   }
   if (strcmp(str, "wifi.con") == 0 || strcmp(str, "conn") == 0) {
